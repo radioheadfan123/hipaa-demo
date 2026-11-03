@@ -24,9 +24,14 @@ function SealedField({ label, value, canView }) {
     <div className="sealed">
       <div className="sealed-label">{label}</div>
       <div className="sealed-body mono">
-        {revealed ? (value ?? <span className="muted">not on file</span>) : '••••••••••••'}
+        {revealed ? (value ?? <span className="muted">not on file</span>) : <span aria-label="hidden">••••••••••••</span>}
       </div>
-      <button className="btn btn-ghost btn-sm" onClick={() => setRevealed(!revealed)}>
+      <button
+        className="btn btn-ghost btn-sm"
+        onClick={() => setRevealed(!revealed)}
+        aria-label={`Reveal ${label}`}
+        aria-pressed={revealed}
+      >
         {revealed ? 'Hide' : 'Reveal'}
       </button>
     </div>
@@ -75,8 +80,8 @@ export default function PatientDetail() {
     }
   }
 
-  if (error) return <p className="error">{error}</p>;
-  if (!patient) return <p className="muted">Opening record… (this access is being logged)</p>;
+  if (error) return <p className="error" role="alert">{error}</p>;
+  if (!patient) return <p className="muted" role="status">Opening record… (this access is being logged)</p>;
 
   const perms = user.permissions;
   const canEditAnything = perms.updateFields.length > 0;
@@ -156,7 +161,7 @@ export default function PatientDetail() {
                 </span>
               </h2>
               {breakGlass?.active ? null : (
-                <button className="btn btn-ghost btn-sm btn-danger" onClick={() => setBgOpen(!bgOpen)}>
+                <button className="btn btn-ghost btn-sm btn-danger" onClick={() => setBgOpen(!bgOpen)} aria-expanded={bgOpen}>
                   {bgOpen ? 'Cancel' : 'Request emergency access'}
                 </button>
               )}

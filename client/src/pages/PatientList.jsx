@@ -37,7 +37,7 @@ export default function PatientList() {
     return () => { stale = true; clearTimeout(t); };
   }, [api, q, page]);
 
-  if (!patients && !error) return <p className="muted">Loading patients…</p>;
+  if (!patients && !error) return <p className="muted" role="status">Loading patients…</p>;
 
   const filtered = patients || [];
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -61,7 +61,7 @@ export default function PatientList() {
         </div>
       </div>
       <p className="muted small">This list shows demographics only. Sensitive fields decrypt on the record page. Every search and every record open is written to the audit log.</p>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
       <table className="table">
         <thead>
           <tr><th>Name</th><th>Date of birth</th><th>Phone</th><th className="td-open"></th></tr>

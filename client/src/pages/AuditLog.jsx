@@ -18,8 +18,8 @@ function Anomalies() {
     api('/audit/anomalies?days=7').then(setData).catch((e) => setError(e.message));
   }, [api]);
 
-  if (error) return <p className="error">{error}</p>;
-  if (!data) return <p className="muted small">Scanning the last 7 days for unusual access…</p>;
+  if (error) return <p className="error" role="alert">{error}</p>;
+  if (!data) return <p className="muted small" role="status">Scanning the last 7 days for unusual access…</p>;
   return (
     <div className="card anomalies">
       <div className="anomalies-head">
@@ -54,6 +54,7 @@ export default function AuditLog() {
   const [page, setPage] = useState(1);
   const [verify, setVerify] = useState(null);
   const [busy, setBusy] = useState('');
+  const [actionError, setActionError] = useState(null);
 
   async function runVerify() {
     setBusy('verify');
@@ -67,6 +68,7 @@ export default function AuditLog() {
 
   async function exportCsv() {
     setBusy('export');
+    setActionError(null);
     try {
       const params = new URLSearchParams();
       if (action) params.set('action', action);
@@ -74,7 +76,8 @@ export default function AuditLog() {
         filename: `audit-log-${new Date().toISOString().slice(0, 10)}.csv`,
       });
     } catch (e) {
-      setError(e.message);
+      // Shown beside the buttons; a failed download must not blank the whole log.
+      setActionError(`Export failed: ${e.message}`);
     }
     setBusy('');
   }
@@ -85,8 +88,8 @@ export default function AuditLog() {
     api(`/audit?${params}`).then(setData).catch((e) => setError(e.message));
   }, [api, action, page]);
 
-  if (error) return <p className="error">{error}</p>;
-  if (!data) return <p className="muted">Loading audit trail…</p>;
+  if (error) return <p className="error" role="alert">{error}</p>;
+  if (!data) return <p className="muted" role="status">Loading audit trail…</p>;
 
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
 
@@ -106,6 +109,7 @@ export default function AuditLog() {
           </button>
         </div>
       </div>
+      {actionError && <p className="error small" role="alert">{actionError}</p>}
       {verify && (
         <p className={verify.ok ? 'verify-ok small' : 'error small'} role="status">
           {verify.ok

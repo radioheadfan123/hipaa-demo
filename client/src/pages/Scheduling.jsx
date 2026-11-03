@@ -94,7 +94,7 @@ export default function Scheduling({ patientId }) {
       <div className="page-head">
         <h2>Scheduling</h2>
         {perms.schedule && (
-          <button className="btn btn-ghost btn-sm" onClick={() => setBooking(!booking)}>
+          <button className="btn btn-ghost btn-sm" onClick={() => setBooking(!booking)} aria-expanded={booking}>
             {booking ? 'Cancel' : 'Book appointment'}
           </button>
         )}
@@ -153,7 +153,7 @@ export default function Scheduling({ patientId }) {
       )}
 
       {error && <p className="error" role="alert">{error}</p>}
-      {!appointments && !error && <p className="muted">Loading schedule…</p>}
+      {!appointments && !error && <p className="muted" role="status">Loading schedule…</p>}
       {appointments?.length === 0 && <p className="muted">No appointments on file.</p>}
 
       {appointments?.map((a) => (

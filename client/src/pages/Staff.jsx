@@ -25,8 +25,8 @@ export default function Staff() {
     setBusy(null);
   }
 
-  if (error) return <p className="error">{error}</p>;
-  if (!users) return <p className="muted">Loading staff accounts…</p>;
+  if (error) return <p className="error" role="alert">{error}</p>;
+  if (!users) return <p className="muted" role="status">Loading staff accounts…</p>;
 
   return (
     <div>
