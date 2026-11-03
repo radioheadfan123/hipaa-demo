@@ -116,13 +116,15 @@ router.get('/', async (req, res, next) => {
 // The rule: never decrypt what you won't return.
 router.get('/:id', async (req, res, next) => {
   try {
-    const patient = await prisma.patient.findUnique({ where: { id: req.params.id } });
+    // Both lookups at once: one round trip to the database instead of two.
+    const [patient, grant] = await Promise.all([
+      prisma.patient.findUnique({ where: { id: req.params.id } }),
+      prisma.breakGlassGrant.findFirst({
+        where: { userId: req.user.id, patientId: req.params.id, expiresAt: { gt: new Date() } },
+        orderBy: { expiresAt: 'desc' },
+      }),
+    ]);
     if (!patient) return res.status(404).json({ error: 'Patient not found' });
-
-    const grant = await prisma.breakGlassGrant.findFirst({
-      where: { userId: req.user.id, patientId: patient.id, expiresAt: { gt: new Date() } },
-      orderBy: { expiresAt: 'desc' },
-    });
 
     const viewable = grant ? SENSITIVE_FIELDS : PERMISSIONS[req.user.role].viewFields;
     const result = demographics(patient);

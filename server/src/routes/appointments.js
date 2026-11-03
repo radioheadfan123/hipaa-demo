@@ -17,6 +17,10 @@ const { PERMISSIONS } = require('../lib/permissions');
 
 const router = express.Router();
 
+// Only the name is ever shown. Including the whole user row also loaded the
+// provider's password hash and lockout state on every appointment read.
+const PROVIDER_NAME = { provider: { select: { id: true, name: true } } };
+
 const VISIT_TYPES = [
   'NEW_PATIENT',
   'FOLLOW_UP',
@@ -167,7 +171,7 @@ router.get('/', async (req, res, next) => {
     const appointments = await prisma.appointment.findMany({
       where,
       orderBy: { startsAt: 'asc' },
-      include: { provider: true },
+      include: PROVIDER_NAME,
     });
 
     await audit({
@@ -214,7 +218,7 @@ router.post('/', async (req, res, next) => {
 
     const appointment = await prisma.appointment.create({
       data: { ...data, patientId },
-      include: { provider: true },
+      include: PROVIDER_NAME,
     });
 
     await audit({
@@ -263,7 +267,7 @@ router.put('/:id', async (req, res, next) => {
     const appointment = await prisma.appointment.update({
       where: { id: existing.id },
       data,
-      include: { provider: true },
+      include: PROVIDER_NAME,
     });
 
     await audit({
@@ -304,7 +308,7 @@ router.patch('/:id/status', async (req, res, next) => {
     const appointment = await prisma.appointment.update({
       where: { id: existing.id },
       data: { status },
-      include: { provider: true },
+      include: PROVIDER_NAME,
     });
 
     await audit({
