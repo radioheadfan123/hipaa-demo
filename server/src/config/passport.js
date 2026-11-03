@@ -8,11 +8,10 @@ const LOCKOUT_MINUTES = 15;
 
 passport.use(
   new LocalStrategy({ usernameField: 'email' }, async (email, password, done) => {
+    // Same generic error whether the account exists or not (no user enumeration).
+    const fail = (info) => done(null, false, info);
     try {
       const user = await prisma.user.findUnique({ where: { email: email.toLowerCase().trim() } });
-
-      // Same generic error whether the account exists or not (no user enumeration).
-      const fail = (info) => done(null, false, info);
 
       if (!user) {
         // Constant-ish time: burn a bcrypt compare against a dummy hash anyway.
@@ -20,21 +19,29 @@ passport.use(
         return fail({ message: 'Invalid credentials' });
       }
 
-      if (user.lockedUntil && user.lockedUntil > new Date()) {
+      const now = new Date();
+      if (user.lockedUntil && user.lockedUntil > now) {
         return fail({ message: 'Account temporarily locked. Try again later.', locked: true, userId: user.id });
       }
 
       const ok = await bcrypt.compare(password, user.passwordHash);
       if (!ok) {
-        const attempts = user.failedAttempts + 1;
-        await prisma.user.update({
+        // Counted in the database, not read-then-written here: parallel wrong guesses
+        // used to all read the same count and write the same value, so a burst of
+        // 8 guesses counted as 1 and the lockout never fired. A lock that has already
+        // expired starts a fresh count instead of relocking on the first typo.
+        const expired = user.lockedUntil && user.lockedUntil <= now;
+        const updated = await prisma.user.update({
           where: { id: user.id },
-          data: {
-            failedAttempts: attempts,
-            lockedUntil:
-              attempts >= MAX_ATTEMPTS ? new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000) : null,
-          },
+          data: expired ? { failedAttempts: 1, lockedUntil: null } : { failedAttempts: { increment: 1 } },
+          select: { failedAttempts: true },
         });
+        if (updated.failedAttempts >= MAX_ATTEMPTS) {
+          await prisma.user.update({
+            where: { id: user.id },
+            data: { lockedUntil: new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000) },
+          });
+        }
         return fail({ message: 'Invalid credentials', userId: user.id });
       }
 

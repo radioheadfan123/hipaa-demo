@@ -36,6 +36,7 @@ function fakeUser(overrides = {}) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  prisma.user.update.mockResolvedValue({ failedAttempts: 1 });
 });
 
 test('correct password logs in: 200, a JWT, and permissions matching the role', async () => {
@@ -59,20 +60,22 @@ test('wrong password: 401 and failedAttempts increments', async () => {
     .send({ email: 'provider@demo.clinic', password: 'wrong password entirely' });
 
   expect(res.status).toBe(401);
+  // Incremented by the database, so parallel guesses can't overwrite each other's count.
   expect(prisma.user.update).toHaveBeenCalledWith(
-    expect.objectContaining({ data: expect.objectContaining({ failedAttempts: 1 }) })
+    expect.objectContaining({ data: { failedAttempts: { increment: 1 } } })
   );
+  expect(prisma.user.update).toHaveBeenCalledTimes(1);
 });
 
 test('5th wrong password locks the account for 15 minutes', async () => {
   prisma.user.findUnique.mockResolvedValue(fakeUser({ failedAttempts: 4 }));
+  prisma.user.update.mockResolvedValueOnce({ failedAttempts: 5 });
   const res = await request(app)
     .post('/api/auth/login')
     .send({ email: 'provider@demo.clinic', password: 'still wrong' });
 
   expect(res.status).toBe(401);
-  const call = prisma.user.update.mock.calls[0][0];
-  expect(call.data.failedAttempts).toBe(5);
+  const call = prisma.user.update.mock.calls[1][0];
   expect(call.data.lockedUntil).toBeInstanceOf(Date);
   expect(call.data.lockedUntil.getTime()).toBeGreaterThan(Date.now());
 });
@@ -113,4 +116,25 @@ test('GET /me with a valid token round-trips the role and permissions', async ()
   expect(me.status).toBe(200);
   expect(me.body.user.role).toBe('FRONT_DESK');
   expect(me.body.user.permissions.viewFields).toEqual(['ssn']);
+});
+
+test('after a lock expires, one wrong password starts a new count instead of relocking', async () => {
+  prisma.user.findUnique.mockResolvedValue(
+    fakeUser({ failedAttempts: 5, lockedUntil: new Date(Date.now() - 1000) })
+  );
+  const res = await request(app)
+    .post('/api/auth/login')
+    .send({ email: 'provider@demo.clinic', password: 'one typo' });
+  expect(res.status).toBe(401);
+  expect(prisma.user.update).toHaveBeenCalledTimes(1);
+  expect(prisma.user.update.mock.calls[0][0].data).toEqual({ failedAttempts: 1, lockedUntil: null });
+});
+
+// passport-local already refuses non-string fields; this guards that it stays that way.
+test('a non-text password is a plain 401, not a server error', async () => {
+  const res = await request(app)
+    .post('/api/auth/login')
+    .send({ email: 'provider@demo.clinic', password: { $ne: '' } });
+  expect(res.status).toBe(401);
+  expect(prisma.user.findUnique).not.toHaveBeenCalled();
 });
