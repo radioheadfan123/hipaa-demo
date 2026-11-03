@@ -128,3 +128,17 @@ describe('GET /api/audit/export', () => {
     expect((await request(app).get('/api/audit/export').set(auth('FRONT_DESK'))).status).toBe(403);
   });
 });
+
+describe('GET /api/audit (viewer)', () => {
+  test('viewing the log is itself logged, with the page and how many patients it named', async () => {
+    prisma.auditLog.count.mockResolvedValue(60);
+    prisma.auditLog.findMany.mockResolvedValue([
+      { id: 'l1', userId: 'u', action: 'READ', patientId: 'p1', fieldsAccessed: [], timestamp: new Date(), user: {} },
+    ]);
+    prisma.patient.findMany.mockResolvedValue([{ id: 'p1', firstName: 'Jane', lastName: 'Doe' }]);
+    const res = await request(app).get('/api/audit?page=2&action=READ').set(auth('ADMIN'));
+    expect(res.status).toBe(200);
+    const logged = prisma.auditLog.create.mock.calls.map(([a]) => a.data).find((d) => d.action === 'LIST');
+    expect(logged.detail).toMatch(/^viewed audit log page 2 \(1 of 60 rows, 1 patients named\); filter .*READ/);
+  });
+});

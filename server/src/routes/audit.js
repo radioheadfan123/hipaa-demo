@@ -71,6 +71,17 @@ router.get('/', requireRole('ADMIN'), async (req, res, next) => {
     // anyway, and the DELETE row's own detail text carries the name.
     const byId = await patientNames(logs);
 
+    // The viewer shows patient names beside who opened their charts, which is itself a
+    // read of PHI, so watching the log is logged too. Written after the page is read, so
+    // a viewer never sees its own row on the page that caused it.
+    const filter = Object.entries(where).length ? `; filter ${JSON.stringify(req.query).slice(0, 200)}` : '';
+    await audit({
+      userId: req.user.id,
+      action: 'LIST',
+      detail: `viewed audit log page ${page} (${logs.length} of ${total} rows, ${byId.size} patients named)${filter}`,
+      req,
+    });
+
     res.json({
       logs: logs.map((l) => ({ ...l, patient: l.patientId ? byId.get(l.patientId) ?? null : null })),
       total,
