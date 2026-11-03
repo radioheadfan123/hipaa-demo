@@ -23,10 +23,13 @@ const refreshSecret = () => process.env.JWT_REFRESH_SECRET || `${process.env.JWT
 // in local dev and tests) rather than trusting NODE_ENV to be set on the host.
 const cookieOptions = (req) => ({ httpOnly: true, secure: req.secure, sameSite: 'strict', path: '/api/auth' });
 
-// Tighter limit on login than the global limiter: 10 attempts / 15 min per client.
+// Tighter limit on login than the global limiter: 10 failed attempts / 15 min per client.
+// Successful sign-ins don't count: a clinic shares one public IP, and ten staff signing
+// in at shift change shouldn't lock out the eleventh. Guessing is what this slows down.
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
+  skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: clientIp,
