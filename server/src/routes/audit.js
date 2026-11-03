@@ -169,37 +169,52 @@ router.get('/export', requireRole('ADMIN'), async (req, res, next) => {
 // write order. It doesn't: under concurrent writes, two requests can generate their
 // timestamps in one order but commit (and therefore actually get chained) in the
 // other, since the timestamp is a wall-clock read and the chain order is decided by
-// which request wins the advisory lock in lib/audit.js. Walking the real pointers is
+// which insert wins the @@unique([prevHash]) race in lib/audit.js. Walking the real pointers is
 // correct regardless of what any timestamp says. Any row altered, deleted-and-
 // reinserted, forked (two rows both claiming the same prevHash), or predating this
 // feature (never backfilled) breaks or forks the chain, which is the point: append-only
 // is a promise the API keeps, this is what lets an admin confirm the promise was kept.
+const VERIFY_BATCH = 2000;
+
 router.get('/verify', requireRole('ADMIN'), async (req, res, next) => {
   try {
-    const logs = await prisma.auditLog.findMany();
-    const total = logs.length;
-    if (total === 0) return res.json({ ok: true, total: 0 });
-
+    // Read in id-ordered batches and keep only what the walk needs (id, hash, whether
+    // the row's own hash checks out). Loading every full row at once held the whole
+    // log in memory, which grows without limit on an append-only table.
     const byPrevHash = new Map();
-    for (const row of logs) {
-      if (!row.hash || !row.prevHash) {
-        return res.json({
-          ok: false,
-          total,
-          brokenAt: row.id,
-          reason: 'row has no hash (predates the hash-chain feature and was never backfilled)',
-        });
+    let total = 0;
+    let cursor = null;
+    for (;;) {
+      const batch = await prisma.auditLog.findMany({
+        orderBy: { id: 'asc' },
+        take: VERIFY_BATCH,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      });
+      for (const row of batch) {
+        total++;
+        if (!row.hash || !row.prevHash) {
+          return res.json({
+            ok: false,
+            total,
+            brokenAt: row.id,
+            reason: 'row has no hash (predates the hash-chain feature and was never backfilled)',
+          });
+        }
+        if (byPrevHash.has(row.prevHash)) {
+          return res.json({
+            ok: false,
+            total,
+            brokenAt: row.id,
+            reason: `chain forked: two rows both claim prevHash ${row.prevHash}`,
+          });
+        }
+        const intact = computeHash(row) === row.hash;
+        byPrevHash.set(row.prevHash, { id: row.id, hash: row.hash, intact });
       }
-      if (byPrevHash.has(row.prevHash)) {
-        return res.json({
-          ok: false,
-          total,
-          brokenAt: row.id,
-          reason: `chain forked: two rows both claim prevHash ${row.prevHash}`,
-        });
-      }
-      byPrevHash.set(row.prevHash, row);
+      if (batch.length < VERIFY_BATCH) break;
+      cursor = batch[batch.length - 1].id;
     }
+    if (total === 0) return res.json({ ok: true, total: 0 });
 
     let checked = 0;
     let current = byPrevHash.get(GENESIS_HASH);
@@ -208,18 +223,7 @@ router.get('/verify', requireRole('ADMIN'), async (req, res, next) => {
     }
 
     while (current) {
-      const recomputed = computeHash({
-        id: current.id,
-        userId: current.userId,
-        action: current.action,
-        patientId: current.patientId,
-        fieldsAccessed: current.fieldsAccessed,
-        detail: current.detail,
-        ip: current.ip,
-        timestamp: current.timestamp,
-        prevHash: current.prevHash,
-      });
-      if (recomputed !== current.hash) {
+      if (!current.intact) {
         return res.json({
           ok: false,
           total,

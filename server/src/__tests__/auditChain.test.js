@@ -182,6 +182,28 @@ describe('GET /api/audit/verify', () => {
     expect(res.body).toEqual({ ok: true, total: 2 });
   });
 
+  test('a log bigger than one read batch is verified across batches', async () => {
+    const prisma = require('../lib/prisma');
+    const app = require('../app');
+    const request = require('supertest');
+
+    const rows = [];
+    let prev = GENESIS_HASH;
+    for (let i = 0; i < 2500; i++) {
+      const base = { id: `r${String(i).padStart(5, '0')}`, userId: 'u', action: 'LIST', patientId: null,
+        fieldsAccessed: [], detail: null, ip: null, timestamp: new Date(1e12 + i), prevHash: prev };
+      prev = computeHash(base);
+      rows.push({ ...base, hash: prev });
+    }
+    prisma.auditLog.findMany
+      .mockResolvedValueOnce(rows.slice(0, 2000))
+      .mockResolvedValueOnce(rows.slice(2000));
+    const res = await request(app).get('/api/audit/verify').set(auth('ADMIN'));
+    expect(res.body).toEqual({ ok: true, total: 2500 });
+    expect(prisma.auditLog.findMany).toHaveBeenCalledTimes(2);
+    expect(prisma.auditLog.findMany.mock.calls[1][0]).toMatchObject({ cursor: { id: 'r01999' }, skip: 1 });
+  });
+
   test('a row edited after the fact breaks the chain and is reported', async () => {
     const prisma = require('../lib/prisma');
     const app = require('../app');
