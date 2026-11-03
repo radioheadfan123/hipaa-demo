@@ -2,7 +2,7 @@
 // and the query must never reach Prisma unvalidated.
 
 jest.mock('../lib/prisma', () => ({
-  patient: { findMany: jest.fn() },
+  patient: { findMany: jest.fn(), count: jest.fn() },
   auditLog: { create: jest.fn(), findFirst: jest.fn() },
 }));
 
@@ -27,6 +27,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   prisma.auditLog.findFirst.mockResolvedValue(null);
   prisma.auditLog.create.mockResolvedValue({});
+  prisma.patient.count.mockResolvedValue(1);
 });
 
 test('no query lists everyone and logs it as a list', async () => {
@@ -47,6 +48,7 @@ test('each word must match a first or last name, case-insensitively', async () =
 
 test('the audit row keeps the exact search text and match count', async () => {
   prisma.patient.findMany.mockResolvedValue([]);
+  prisma.patient.count.mockResolvedValue(0);
   const res = await request(app).get('/api/patients?q=%20alvarez%20').set(auth);
   expect(res.body.patients).toEqual([]);
   expect(loggedDetail()).toBe('searched "alvarez": 0 matches');
@@ -63,4 +65,22 @@ test('search results still carry demographics only', async () => {
   const res = await request(app).get('/api/patients?q=jane').set(auth);
   expect(res.body.patients[0]).not.toHaveProperty('ssnEnc');
   expect(res.body.patients[0]).not.toHaveProperty('diagnosisEnc');
+});
+
+test('the list is paged, never loads ciphertext, and the audit row says what was shown', async () => {
+  prisma.patient.findMany.mockResolvedValue([jane]);
+  prisma.patient.count.mockResolvedValue(120);
+  const res = await request(app).get('/api/patients?page=3').set(auth);
+  const args = prisma.patient.findMany.mock.calls[0][0];
+  expect(args).toMatchObject({ skip: 100, take: 50 });
+  expect(args.select).not.toHaveProperty('ssnEnc');
+  expect(args.select).not.toHaveProperty('diagnosisEnc');
+  expect(res.body).toMatchObject({ total: 120, page: 3, pageSize: 50 });
+  expect(loggedDetail()).toBe('listed 120 patients, showed 1 (page 3)');
+});
+
+test('page size is capped', async () => {
+  prisma.patient.findMany.mockResolvedValue([]);
+  await request(app).get('/api/patients?pageSize=100000').set(auth);
+  expect(prisma.patient.findMany.mock.calls[0][0].take).toBe(200);
 });

@@ -6,24 +6,40 @@ export default function PatientList() {
   const { api, user } = useAuth();
   const nav = useNavigate();
   const [patients, setPatients] = useState(null);
+  const [total, setTotal] = useState(0);
+  const [pageSize, setPageSize] = useState(50);
   const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
   const [error, setError] = useState(null);
 
   // Search runs on the server so each lookup lands in the audit log.
   // Debounced so typing a name writes one audit row, not one per keystroke.
+  // A slower earlier response must not overwrite a newer one, so stale replies are ignored.
   useEffect(() => {
+    let stale = false;
     const t = setTimeout(() => {
+      const params = new URLSearchParams();
       const query = q.trim();
-      api(query ? `/patients?q=${encodeURIComponent(query)}` : '/patients')
-        .then((d) => { setPatients(d.patients); setError(null); })
-        .catch((e) => setError(e.message));
-    }, q ? 400 : 0);
-    return () => clearTimeout(t);
-  }, [api, q]);
+      if (query) params.set('q', query);
+      if (page > 1) params.set('page', String(page));
+      const qs = params.toString();
+      api(`/patients${qs ? `?${qs}` : ''}`)
+        .then((d) => {
+          if (stale) return;
+          setPatients(d.patients);
+          setTotal(d.total ?? d.patients.length);
+          setPageSize(d.pageSize ?? d.patients.length);
+          setError(null);
+        })
+        .catch((e) => { if (!stale) setError(e.message); });
+    }, q && page === 1 ? 400 : 0);
+    return () => { stale = true; clearTimeout(t); };
+  }, [api, q, page]);
 
   if (!patients && !error) return <p className="muted">Loading patients…</p>;
 
   const filtered = patients || [];
+  const pages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <div>
@@ -35,7 +51,7 @@ export default function PatientList() {
             placeholder="Search by name"
             value={q}
             maxLength={60}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => { setQ(e.target.value); setPage(1); }}
             aria-label="Search patients by name"
           />
           {user.permissions.createPatient && (
@@ -63,6 +79,15 @@ export default function PatientList() {
           )}
         </tbody>
       </table>
+      {pages > 1 && (
+        <nav className="pager" aria-label="Patient list pages">
+          <button className="btn btn-ghost btn-sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>← Previous</button>
+          <span className="muted small" aria-live="polite">
+            Page {page} of {pages} · {total} patients
+          </span>
+          <button className="btn btn-ghost btn-sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next →</button>
+        </nav>
+      )}
     </div>
   );
 }

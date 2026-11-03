@@ -59,6 +59,14 @@ function fieldError(k, v) {
 }
 
 const MAX_SEARCH_LENGTH = 60;
+const PAGE_SIZE = 50;
+const MAX_PAGE_SIZE = 200;
+
+// The list never needs the ciphertext columns, so it never loads them.
+const DEMOGRAPHIC_SELECT = {
+  id: true, firstName: true, lastName: true, dob: true, phone: true, email: true, address: true,
+  createdAt: true, updatedAt: true,
+};
 
 // GET /api/patients?q=jane doe — all roles, demographics only, never decrypts anything.
 // Searching runs here rather than in the browser so every lookup is audited: the
@@ -77,12 +85,26 @@ router.get('/', async (req, res, next) => {
           { lastName: { contains: t, mode: 'insensitive' } },
         ] })) }
       : undefined;
-    const patients = await prisma.patient.findMany({ where, orderBy: { lastName: 'asc' } });
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.pageSize, 10) || PAGE_SIZE));
+    const [total, patients] = await Promise.all([
+      prisma.patient.count({ where }),
+      prisma.patient.findMany({
+        where,
+        select: DEMOGRAPHIC_SELECT,
+        orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+    ]);
+    // The audit row names what was actually shown, so a privacy officer can tell a
+    // first-page glance from someone paging through the whole roster.
+    const shown = total > patients.length ? `, showed ${patients.length} (page ${page})` : '';
     const detail = terms.length
-      ? `searched "${q}": ${patients.length} match${patients.length === 1 ? '' : 'es'}`
-      : `listed ${patients.length} patients`;
+      ? `searched "${q}": ${total} match${total === 1 ? '' : 'es'}${shown}`
+      : `listed ${total} patients${shown}`;
     await audit({ userId: req.user.id, action: 'LIST', detail, req });
-    res.json({ patients: patients.map(demographics) });
+    res.json({ patients: patients.map(demographics), total, page, pageSize });
   } catch (err) {
     next(err);
   }

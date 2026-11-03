@@ -1,7 +1,7 @@
 // Audit anomaly flags (lib/anomalies.js) and the /anomalies and /export routes.
 
 jest.mock('../lib/prisma', () => ({
-  patient: { findMany: jest.fn() },
+  patient: { findMany: jest.fn(), count: jest.fn() },
   user: { findMany: jest.fn() },
   auditLog: { create: jest.fn(), findMany: jest.fn(), findFirst: jest.fn(), count: jest.fn() },
 }));
