@@ -1,11 +1,14 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, NavLink } from 'react-router-dom';
 import { AuthProvider, useAuth } from './AuthContext';
 import Login from './pages/Login';
 import PatientList from './pages/PatientList';
 import PatientDetail from './pages/PatientDetail';
-import PatientForm from './pages/PatientForm';
-import AuditLog from './pages/AuditLog';
-import Staff from './pages/Staff';
+// Admin-only and occasional pages load on first visit, so providers and the front desk
+// never download the audit viewer or staff screen.
+const PatientForm = lazy(() => import('./pages/PatientForm'));
+const AuditLog = lazy(() => import('./pages/AuditLog'));
+const Staff = lazy(() => import('./pages/Staff'));
 
 const ROLE_LABEL = { ADMIN: 'Administrator', PROVIDER: 'Provider', FRONT_DESK: 'Front desk' };
 
@@ -32,7 +35,7 @@ function Shell({ children }) {
           <button className="btn btn-ghost" onClick={logout}>Sign out</button>
         </div>
       </header>
-      <main>{children}</main>
+      <main><Suspense fallback={<p className="muted">Loading…</p>}>{children}</Suspense></main>
       <footer className="footnote">
         All patient data in this system is synthetic. This is a security-practices demo, not a medical record system.
       </footer>

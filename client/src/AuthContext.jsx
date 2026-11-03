@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { api, download as rawDownload } from './api';
 
 // The access token lives only in memory and expires in 15 minutes. The session itself is
@@ -67,10 +67,14 @@ export function AuthProvider({ children }) {
   const authedApi = useCallback((path, opts = {}) => withRetry((t) => api(path, { ...opts, token: t })), [withRetry]);
   const download = useCallback((path, opts) => withRetry((t) => rawDownload(path, { ...opts, token: t })), [withRetry]);
 
-  if (!ready) return null;
-  return (
-    <AuthCtx.Provider value={{ token, user, login, logout, api: authedApi, download }}>{children}</AuthCtx.Provider>
+  // One stable object, so consumers only re-render when the session actually changes.
+  const value = useMemo(
+    () => ({ token, user, login, logout, api: authedApi, download }),
+    [token, user, login, logout, authedApi, download]
   );
+
+  if (!ready) return null;
+  return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
 }
 
 export const useAuth = () => useContext(AuthCtx);
