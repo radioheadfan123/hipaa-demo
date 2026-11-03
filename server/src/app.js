@@ -71,6 +71,10 @@ app.use((req, res) => res.status(404).json({ error: 'Not found' }));
 
 // Central error handler. Never leak stack traces or field contents.
 app.use((err, req, res, next) => {
+  // Body parser errors are the client's: broken JSON is a 400, an oversized body a 413.
+  // They used to come back as 500, which reads as a server bug and hides the real cause.
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Request body is not valid JSON' });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Request body is too large' });
   console.error(err);
   res.status(500).json({ error: 'Internal server error' });
 });

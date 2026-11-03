@@ -23,3 +23,16 @@ test('reports 503 when the database is unreachable, instead of claiming healthy'
   expect(res.status).toBe(503);
   expect(res.body).toEqual({ ok: false, db: 'unreachable' });
 });
+
+describe('bad request bodies', () => {
+  test('broken JSON is a 400, not a server error', async () => {
+    const res = await request(app).post('/api/auth/login').set('Content-Type', 'application/json').send('{bad');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/not valid JSON/);
+  });
+
+  test('an oversized body is a 413', async () => {
+    const res = await request(app).post('/api/auth/login').send({ email: 'a'.repeat(200 * 1024) });
+    expect(res.status).toBe(413);
+  });
+});
