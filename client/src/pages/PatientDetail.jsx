@@ -26,13 +26,8 @@ function SealedField({ label, value, canView }) {
       <div className="sealed-body mono">
         {revealed ? (value ?? <span className="muted">not on file</span>) : <span aria-label="hidden">••••••••••••</span>}
       </div>
-      <button
-        className="btn btn-ghost btn-sm"
-        onClick={() => setRevealed(!revealed)}
-        aria-label={`Reveal ${label}`}
-        aria-pressed={revealed}
-      >
-        {revealed ? 'Hide' : 'Reveal'}
+      <button className="btn btn-ghost btn-sm" onClick={() => setRevealed(!revealed)}>
+        {revealed ? 'Hide' : 'Reveal'}<span className="sr-only"> {label}</span>
       </button>
     </div>
   );

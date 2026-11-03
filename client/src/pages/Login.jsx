@@ -28,11 +28,11 @@ export default function Login() {
   }
 
   return (
-    <div className="login-wrap">
+    <main className="login-wrap">
       <div className="login-card">
         <div className="brand login-brand">
           <span className="brand-mark" aria-hidden="true">▚</span>
-          <span className="brand-name">Meridian Records</span>
+          <h1 className="brand-name">Meridian Records</h1>
         </div>
         <p className="login-sub">Demo patient record system. Every record is synthetic.</p>
         <form onSubmit={submit}>
@@ -63,6 +63,6 @@ export default function Login() {
           <p className="demo-accounts-note">Click one to fill the form. Accounts lock for 15 minutes after 5 failed attempts.</p>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

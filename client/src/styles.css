@@ -1,18 +1,18 @@
 /* Meridian Records — clinical chart aesthetic.
    Palette: chart paper #FBFAF7, ink #1C2B33, clinical teal #0F6B62,
-   seal amber #8A6D1F, alert red #A33A2E, rule gray #D8D4CB. */
+   seal amber #7D6219, alert red #A33A2E, rule gray #D8D4CB. */
 
 :root {
   --paper: #FBFAF7;
   --ink: #1C2B33;
   --teal: #0F6B62;
   --teal-soft: #E3EEEC;
-  --amber: #8A6D1F;
+  --amber: #7D6219;  /* was #8A6D1F: 4.2:1 on amber-soft, under the 4.5:1 minimum */
   --amber-soft: #F5EEDA;
   --red: #A33A2E;
   --red-soft: #F6E6E3;
   --rule: #D8D4CB;
-  --muted: #6B7278;
+  --muted: #62696F;  /* was #6B7278: 4.2:1 on the grey 'not visible' boxes */
   --font-display: 'Spectral', Georgia, serif;
   --font-body: 'Inter', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
@@ -84,6 +84,9 @@ main { flex: 1; width: min(1060px, 100%); margin: 0 auto; padding: 1.5rem 1.25re
 .btn-primary:hover { background: #0B5850; }
 .btn-primary:disabled { opacity: 0.6; cursor: default; }
 .btn-ghost { border-color: transparent; background: transparent; }
+/* Small ghost buttons sit beside outlined ones (Cancel, emergency access); without an
+   outline "Book appointment" and "Check in" read as plain text. */
+.btn-ghost.btn-sm { border-color: var(--rule); }
 .btn-ghost:hover { background: var(--teal-soft); }
 .btn-danger { color: var(--red); border-color: var(--red); }
 .btn-danger:hover { background: var(--red-soft); }
@@ -202,14 +205,26 @@ label input, label select, label textarea { margin-top: 0.25rem; }
   .whoami .btn { padding: 0.25rem 0.6rem; font-size: 0.85rem; }
   .topbar nav { order: 3; flex-basis: 100%; gap: 1rem; }
   .form-grid, .dl { grid-template-columns: 1fr; }
-  .audit-table { display: block; overflow-x: auto; }
+  .table-scroll { overflow-x: auto; }
   /* Phones: appointment actions drop under the details instead of running off the card,
      and the patient list drops the extra "Open record" column (the name is already a link). */
   .appt { flex-direction: column; gap: 0.5rem; }
   .appt-side { flex-wrap: wrap; }
   .td-open { display: none; }
-  .table td.mono { white-space: nowrap; }
+  /* Staff: the lockout status already says what the count means, so the count column
+     goes; the table used to run 114px off a phone screen. */
+  .staff-failed { display: none; }
+  .table th, .table td { padding-left: 0.5rem; padding-right: 0.5rem; }
+  .table td { overflow-wrap: anywhere; }
+  .table td.mono { white-space: nowrap; overflow-wrap: normal; }
 }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.table-scroll:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.login-brand .brand-name { font-size: inherit; margin: 0; }
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }

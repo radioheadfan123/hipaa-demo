@@ -64,7 +64,7 @@ export default function PatientList() {
       {error && <p className="error" role="alert">{error}</p>}
       <table className="table">
         <thead>
-          <tr><th>Name</th><th>Date of birth</th><th>Phone</th><th className="td-open"></th></tr>
+          <tr><th>Name</th><th>Date of birth</th><th>Phone</th><th className="td-open"><span className="sr-only">Open</span></th></tr>
         </thead>
         <tbody>
           {filtered.map((p) => (

@@ -37,18 +37,18 @@ export default function Staff() {
       </p>
       <table className="table">
         <thead>
-          <tr><th>Name</th><th>Role</th><th>Failed attempts</th><th>Status</th><th></th></tr>
+          <tr><th>Name</th><th>Role</th><th className="staff-failed">Failed attempts</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           {users.map((u) => (
             <tr key={u.id} className={u.locked ? 'row-denied' : ''}>
               <td>{u.name}<div className="muted small">{u.email}</div></td>
               <td>{ROLE_LABEL[u.role]}</td>
-              <td className="mono">{u.failedAttempts}</td>
+              <td className="mono staff-failed">{u.failedAttempts}</td>
               <td className="small">
                 {u.locked ? `Locked until ${new Date(u.lockedUntil).toLocaleTimeString()}` : 'Active'}
               </td>
-              <td className="td-open">
+              <td>
                 {(u.locked || u.failedAttempts > 0) && (
                   <button className="btn btn-sm" onClick={() => unlock(u)} disabled={busy === u.id}>
                     {u.locked ? 'Unlock' : 'Reset count'}

@@ -123,6 +123,8 @@ export default function AuditLog() {
         show blocked attempts, and BREAK_GLASS rows show emergency overrides that need review. Exporting is
         logged too.
       </p>
+      {/* Scrolls sideways on phones, so it must be reachable by keyboard too. */}
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="Audit entries">
       <table className="table audit-table">
         <thead>
           <tr><th>When</th><th>Who</th><th>Action</th><th>Patient</th><th>Fields</th><th>Detail</th><th>IP</th></tr>
@@ -151,6 +153,7 @@ export default function AuditLog() {
           {data.logs.length === 0 && <tr><td colSpan="7" className="muted">No entries match this filter.</td></tr>}
         </tbody>
       </table>
+      </div>
       <div className="pager">
         <button className="btn btn-ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>← Newer</button>
         <span className="muted small">Page {page} of {pages}</span>
