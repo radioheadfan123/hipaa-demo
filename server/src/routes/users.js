@@ -1,6 +1,6 @@
 const express = require('express');
 const prisma = require('../lib/prisma');
-const { audit } = require('../lib/audit');
+const { auditedTransaction } = require('../lib/audit');
 const { requireRole } = require('../middleware/auth');
 
 const router = express.Router();
@@ -31,18 +31,20 @@ router.post('/:userId/unlock', requireRole('ADMIN'), async (req, res, next) => {
     const target = await prisma.user.findUnique({ where: { id: req.params.userId } });
     if (!target) return res.status(404).json({ error: 'User not found' });
 
-    await prisma.user.update({
-      where: { id: target.id },
-      data: { failedAttempts: 0, lockedUntil: null },
-    });
     const wasLocked = target.lockedUntil && target.lockedUntil > new Date();
-    await audit({
-      userId: req.user.id,
-      action: 'UPDATE',
-      detail: `unlocked staff account ${target.email} (${target.failedAttempts} failed attempts${
-        wasLocked ? `, was locked until ${target.lockedUntil.toISOString()}` : ', not locked'
-      })`,
-      req,
+    await auditedTransaction(async (tx, auditTx) => {
+      await tx.user.update({
+        where: { id: target.id },
+        data: { failedAttempts: 0, lockedUntil: null },
+      });
+      await auditTx({
+        userId: req.user.id,
+        action: 'UPDATE',
+        detail: `unlocked staff account ${target.email} (${target.failedAttempts} failed attempts${
+          wasLocked ? `, was locked until ${target.lockedUntil.toISOString()}` : ', not locked'
+        })`,
+        req,
+      });
     });
     res.json({ ok: true });
   } catch (err) {

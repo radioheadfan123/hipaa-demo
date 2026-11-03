@@ -163,23 +163,30 @@ router.post('/:id/break-glass', async (req, res, next) => {
     const patient = await prisma.patient.findUnique({ where: { id: req.params.id } });
     if (!patient) return res.status(404).json({ error: 'Patient not found' });
 
-    const reason = (req.body.reason || '').trim();
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
     if (reason.length < 10) {
       return res.status(400).json({ error: 'A reason of at least 10 characters is required for emergency access' });
     }
 
-    const expiresAt = new Date(Date.now() + BREAK_GLASS_MINUTES * 60 * 1000);
-    const grant = await prisma.breakGlassGrant.create({
-      data: { userId: req.user.id, patientId: patient.id, reason, expiresAt },
-    });
+    if (reason.length > 500) {
+      return res.status(400).json({ error: 'Keep the reason under 500 characters' });
+    }
 
-    await audit({
-      userId: req.user.id,
-      action: 'BREAK_GLASS',
-      patientId: patient.id,
-      fieldsAccessed: SENSITIVE_FIELDS,
-      detail: `emergency access granted for ${BREAK_GLASS_MINUTES} min, reason: ${reason}`,
-      req,
+    // A grant must never exist without its BREAK_GLASS row, so both commit together.
+    const expiresAt = new Date(Date.now() + BREAK_GLASS_MINUTES * 60 * 1000);
+    const grant = await auditedTransaction(async (tx, auditTx) => {
+      const created = await tx.breakGlassGrant.create({
+        data: { userId: req.user.id, patientId: patient.id, reason, expiresAt },
+      });
+      await auditTx({
+        userId: req.user.id,
+        action: 'BREAK_GLASS',
+        patientId: patient.id,
+        fieldsAccessed: SENSITIVE_FIELDS,
+        detail: `emergency access granted for ${BREAK_GLASS_MINUTES} min, reason: ${reason}`,
+        req,
+      });
+      return created;
     });
 
     res.status(201).json({ grant: { id: grant.id, expiresAt: grant.expiresAt, reason: grant.reason } });
@@ -277,12 +284,18 @@ router.delete('/:id', requireRole('ADMIN'), async (req, res, next) => {
     if (!patient) return res.status(404).json({ error: 'Patient not found' });
     // One transaction: if the delete fails the DELETE row rolls back too, and the
     // other way round. The name goes in detail since the patient row will be gone.
+    // Emergency-access grants point at the patient, so they go in the same transaction
+    // (the delete used to fail with a 500 for anyone who ever had one). Nothing is lost:
+    // every grant and every read under it is already a BREAK_GLASS audit row.
     await auditedTransaction(async (tx, auditTx) => {
+      const grants = await tx.breakGlassGrant.deleteMany({ where: { patientId: patient.id } });
       await auditTx({
         userId: req.user.id,
         action: 'DELETE',
         patientId: patient.id,
-        detail: `deleted patient ${patient.firstName} ${patient.lastName}`,
+        detail: `deleted patient ${patient.firstName} ${patient.lastName}${
+          grants.count ? ` and ${grants.count} emergency-access grant${grants.count === 1 ? '' : 's'}` : ''
+        }`,
         req,
       });
       await tx.patient.delete({ where: { id: patient.id } });

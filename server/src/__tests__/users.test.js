@@ -1,6 +1,7 @@
 // Staff account list and lockout unlock (routes/users.js).
 
 jest.mock('../lib/prisma', () => ({
+  $transaction: jest.fn(function (fn) { return fn(this); }),
   user: { findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
   auditLog: { create: jest.fn(), findFirst: jest.fn() },
 }));

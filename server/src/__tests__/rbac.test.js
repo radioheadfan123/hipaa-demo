@@ -21,6 +21,7 @@ jest.mock('../lib/prisma', () => ({
   breakGlassGrant: {
     findFirst: jest.fn(),
     create: jest.fn(),
+    deleteMany: jest.fn(),
   },
 }));
 
@@ -228,5 +229,25 @@ describe('POST /:id/break-glass — emergency access', () => {
     expect(prisma.auditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ action: 'BREAK_GLASS' }) })
     );
+  });
+});
+
+describe('DELETE /:id with emergency-access history', () => {
+  test('grants are removed in the same transaction and named in the DELETE row', async () => {
+    prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1', firstName: 'Jane', lastName: 'Doe' });
+    prisma.breakGlassGrant.deleteMany.mockResolvedValue({ count: 2 });
+    prisma.patient.delete.mockResolvedValue({});
+    const res = await request(app).delete('/api/patients/patient-1').set(auth('ADMIN'));
+    expect(res.status).toBe(200);
+    expect(prisma.breakGlassGrant.deleteMany).toHaveBeenCalledWith({ where: { patientId: 'patient-1' } });
+    const row = prisma.auditLog.create.mock.calls.map(([a]) => a.data).find((d) => d.action === 'DELETE');
+    expect(row.detail).toBe('deleted patient Jane Doe and 2 emergency-access grants');
+  });
+
+  test('a break-glass reason that is not text is a 400', async () => {
+    prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
+    const res = await request(app).post('/api/patients/patient-1/break-glass').set(auth('PROVIDER')).send({ reason: ['x'.repeat(20)] });
+    expect(res.status).toBe(400);
+    expect(prisma.breakGlassGrant.create).not.toHaveBeenCalled();
   });
 });
