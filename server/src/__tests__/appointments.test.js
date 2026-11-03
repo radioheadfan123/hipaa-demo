@@ -6,6 +6,8 @@
 // appointment" would not catch the failure that actually matters here.
 
 jest.mock('../lib/prisma', () => ({
+  $transaction: jest.fn(function (fn) { return fn(this); }),
+  user: { findUnique: jest.fn() },
   patient: {
     findUnique: jest.fn(),
   },
@@ -65,6 +67,7 @@ beforeEach(() => {
   prisma.auditLog.findFirst.mockResolvedValue(null);
   prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1', firstName: 'Jane', lastName: 'Doe' });
   prisma.appointment.findMany.mockResolvedValue([]);
+  prisma.user.findUnique.mockResolvedValue({ role: 'PROVIDER' });
 });
 
 describe('the scoping claim: scheduling context without clinical access', () => {
@@ -346,5 +349,53 @@ describe('key rotation leftovers', () => {
     expect(res.body.appointments[1].reason).toBe('follow-up on lab results');
     expect(err.mock.calls[0][0]).toMatch(/appt-old/);
     err.mockRestore();
+  });
+});
+
+describe('status moves', () => {
+  test('a cancelled visit cannot be put back on the calendar, so its slot cannot be double-booked', async () => {
+    prisma.appointment.findUnique.mockResolvedValue(fakeAppointment({ status: 'CANCELLED' }));
+    const res = await request(app)
+      .patch('/api/appointments/appt-1/status')
+      .set(auth('FRONT_DESK'))
+      .send({ status: 'SCHEDULED' });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/already cancelled\. Book a new one/);
+    expect(prisma.appointment.update).not.toHaveBeenCalled();
+  });
+
+  test('a check-in can be undone', async () => {
+    prisma.appointment.findUnique.mockResolvedValue(fakeAppointment({ status: 'CHECKED_IN' }));
+    prisma.appointment.update.mockResolvedValue(fakeAppointment({ status: 'SCHEDULED' }));
+    const res = await request(app)
+      .patch('/api/appointments/appt-1/status')
+      .set(auth('FRONT_DESK'))
+      .send({ status: 'SCHEDULED' });
+    expect(res.status).toBe(200);
+  });
+
+  test('a status change and its audit row commit in one transaction', async () => {
+    prisma.appointment.findUnique.mockResolvedValue(fakeAppointment());
+    prisma.appointment.update.mockResolvedValue(fakeAppointment({ status: 'CHECKED_IN' }));
+    await request(app).patch('/api/appointments/appt-1/status').set(auth('PROVIDER')).send({ status: 'CHECKED_IN' });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('provider assignment', () => {
+  const booking = { patientId: 'patient-1', visitType: 'FOLLOW_UP', startsAt: T0.toISOString(), providerId: 'nope' };
+
+  test('an unknown provider id is a 400, not a database error', async () => {
+    prisma.user.findUnique.mockResolvedValue(null);
+    const res = await request(app).post('/api/appointments').set(auth('FRONT_DESK')).send(booking);
+    expect(res.status).toBe(400);
+    expect(prisma.appointment.create).not.toHaveBeenCalled();
+  });
+
+  test('a non-provider (for example the front desk account) cannot be the clinician', async () => {
+    prisma.user.findUnique.mockResolvedValue({ role: 'FRONT_DESK' });
+    const res = await request(app).post('/api/appointments').set(auth('FRONT_DESK')).send(booking);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/provider/);
   });
 });

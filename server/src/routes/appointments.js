@@ -12,7 +12,7 @@
 const express = require('express');
 const prisma = require('../lib/prisma');
 const { encryptField, decryptField } = require('../lib/crypto');
-const { audit } = require('../lib/audit');
+const { audit, auditedTransaction } = require('../lib/audit');
 const { PERMISSIONS } = require('../lib/permissions');
 
 const router = express.Router();
@@ -41,6 +41,26 @@ const MAX_DURATION = 480;
 // Statuses that still occupy a slot on the calendar. A cancelled or no-show visit
 // frees its time, so it must not block a rebooking.
 const ACTIVE_STATUSES = ['SCHEDULED', 'CHECKED_IN', 'COMPLETED'];
+
+// Allowed status moves. Cancelled, completed and no-show are final: bringing a visit
+// back means booking it again, which runs the overlap check. Letting CANCELLED go back
+// to SCHEDULED used to skip that check, so the freed slot could end up double-booked.
+const NEXT_STATUS = {
+  SCHEDULED: ['CHECKED_IN', 'COMPLETED', 'CANCELLED', 'NO_SHOW'],
+  CHECKED_IN: ['SCHEDULED', 'COMPLETED', 'CANCELLED', 'NO_SHOW'],
+  COMPLETED: [],
+  CANCELLED: [],
+  NO_SHOW: [],
+};
+
+// A booking may only name a real provider. An unknown id used to reach the database
+// and come back as a foreign-key error (500); an admin or front-desk id was accepted.
+async function providerError(providerId) {
+  if (!providerId) return null;
+  if (typeof providerId !== 'string') return 'providerId must be a provider id';
+  const user = await prisma.user.findUnique({ where: { id: providerId }, select: { role: true } });
+  return user?.role === 'PROVIDER' ? null : 'providerId must be the id of a provider';
+}
 
 async function denied(req, detail, patientId = null) {
   await audit({ userId: req.user.id, action: 'DENIED', patientId, detail, req });
@@ -217,6 +237,8 @@ router.post('/', async (req, res, next) => {
 
     const { error, data } = buildWritableData(req.body);
     if (error) return res.status(400).json({ error });
+    const badProvider = await providerError(data.providerId);
+    if (badProvider) return res.status(400).json({ error: badProvider });
 
     const clash = await conflictFor({
       providerId: data.providerId ?? null,
@@ -227,18 +249,18 @@ router.post('/', async (req, res, next) => {
       return res.status(409).json({ error: 'That provider already has an appointment overlapping this time' });
     }
 
-    const appointment = await prisma.appointment.create({
-      data: { ...data, patientId },
-      include: PROVIDER_NAME,
-    });
-
-    await audit({
-      userId: req.user.id,
-      action: 'CREATE',
-      patientId,
-      fieldsAccessed: Object.keys(data).map((k) => `appointment.${k === 'reasonEnc' ? 'reason' : k}`),
-      detail: `booked ${appointment.visitType} appointment for ${appointment.startsAt.toISOString()}`,
-      req,
+    // The booking and its audit row commit together or not at all.
+    const appointment = await auditedTransaction(async (tx, auditTx) => {
+      const created = await tx.appointment.create({ data: { ...data, patientId }, include: PROVIDER_NAME });
+      await auditTx({
+        userId: req.user.id,
+        action: 'CREATE',
+        patientId,
+        fieldsAccessed: Object.keys(data).map((k) => `appointment.${k === 'reasonEnc' ? 'reason' : k}`),
+        detail: `booked ${created.visitType} appointment for ${created.startsAt.toISOString()}`,
+        req,
+      });
+      return created;
     });
 
     res.status(201).json({ appointment: present(appointment, perms.viewReason) });
@@ -264,6 +286,8 @@ router.put('/:id', async (req, res, next) => {
     if (Object.keys(data).length === 0) {
       return res.status(400).json({ error: 'No updatable appointment fields in request' });
     }
+    const badProvider = await providerError(data.providerId);
+    if (badProvider) return res.status(400).json({ error: badProvider });
 
     const clash = await conflictFor({
       providerId: data.providerId !== undefined ? data.providerId : existing.providerId,
@@ -275,19 +299,17 @@ router.put('/:id', async (req, res, next) => {
       return res.status(409).json({ error: 'That provider already has an appointment overlapping this time' });
     }
 
-    const appointment = await prisma.appointment.update({
-      where: { id: existing.id },
-      data,
-      include: PROVIDER_NAME,
-    });
-
-    await audit({
-      userId: req.user.id,
-      action: 'UPDATE',
-      patientId: appointment.patientId,
-      fieldsAccessed: Object.keys(data).map((k) => `appointment.${k === 'reasonEnc' ? 'reason' : k}`),
-      detail: `updated appointment ${appointment.id}`,
-      req,
+    const appointment = await auditedTransaction(async (tx, auditTx) => {
+      const row = await tx.appointment.update({ where: { id: existing.id }, data, include: PROVIDER_NAME });
+      await auditTx({
+        userId: req.user.id,
+        action: 'UPDATE',
+        patientId: row.patientId,
+        fieldsAccessed: Object.keys(data).map((k) => `appointment.${k === 'reasonEnc' ? 'reason' : k}`),
+        detail: `updated appointment ${row.id}`,
+        req,
+      });
+      return row;
     });
 
     res.json({ appointment: present(appointment, perms.viewReason) });
@@ -315,20 +337,26 @@ router.patch('/:id/status', async (req, res, next) => {
       await denied(req, `attempted to set appointment status to ${status}`, existing.patientId);
       return res.status(403).json({ error: `Your role cannot set an appointment to ${status}` });
     }
+    if (!NEXT_STATUS[existing.status].includes(status)) {
+      const final = NEXT_STATUS[existing.status].length === 0;
+      return res.status(409).json({
+        error: final
+          ? `This appointment is already ${existing.status.toLowerCase().replace('_', ' ')}. Book a new one instead.`
+          : `An appointment can't go from ${existing.status} to ${status}`,
+      });
+    }
 
-    const appointment = await prisma.appointment.update({
-      where: { id: existing.id },
-      data: { status },
-      include: PROVIDER_NAME,
-    });
-
-    await audit({
-      userId: req.user.id,
-      action: 'UPDATE',
-      patientId: appointment.patientId,
-      fieldsAccessed: ['appointment.status'],
-      detail: `appointment ${appointment.id} status ${existing.status} -> ${status}`,
-      req,
+    const appointment = await auditedTransaction(async (tx, auditTx) => {
+      const row = await tx.appointment.update({ where: { id: existing.id }, data: { status }, include: PROVIDER_NAME });
+      await auditTx({
+        userId: req.user.id,
+        action: 'UPDATE',
+        patientId: row.patientId,
+        fieldsAccessed: ['appointment.status'],
+        detail: `appointment ${row.id} status ${existing.status} -> ${status}`,
+        req,
+      });
+      return row;
     });
 
     res.json({ appointment: present(appointment, perms.viewReason) });
