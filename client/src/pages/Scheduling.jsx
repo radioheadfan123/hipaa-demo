@@ -163,7 +163,9 @@ export default function Scheduling({ patientId }) {
             <div className="appt-type">{VISIT_LABEL[a.visitType] || a.visitType}</div>
             {a.reason !== undefined && (
               <div className="appt-reason">
-                {a.reason || <span className="muted">no reason on file</span>}
+                {a.reasonUnreadable
+                  ? <span className="muted">reason can't be read (encrypted with a retired key)</span>
+                  : a.reason || <span className="muted">no reason on file</span>}
               </div>
             )}
             <div className="muted small">{a.provider ? `With ${a.provider.name}` : 'Provider not yet assigned'}</div>

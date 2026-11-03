@@ -62,7 +62,18 @@ function present(appt, canViewReason) {
     createdAt: appt.createdAt,
     updatedAt: appt.updatedAt,
   };
-  if (canViewReason) out.reason = decryptField(appt.reasonEnc);
+  if (canViewReason) {
+    // One unreadable note (for example written under a key that was retired before it
+    // was re-encrypted) must not take down the whole calendar. That appointment shows
+    // the reason as unreadable and the server log says why; nothing is guessed.
+    try {
+      out.reason = decryptField(appt.reasonEnc);
+    } catch (err) {
+      console.error(`appointment ${appt.id}: reason could not be decrypted: ${err.message}`);
+      out.reason = null;
+      out.reasonUnreadable = true;
+    }
+  }
   return out;
 }
 

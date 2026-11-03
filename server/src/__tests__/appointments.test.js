@@ -333,3 +333,18 @@ describe('authentication', () => {
     expect(res.status).toBe(401);
   });
 });
+
+describe('key rotation leftovers', () => {
+  test('one reason under a missing key shows as unreadable instead of failing the whole list', async () => {
+    const orphan = fakeAppointment({ id: 'appt-old', reasonEnc: 'v9:AAAA:BBBB:CCCC' });
+    prisma.appointment.findMany.mockResolvedValue([orphan, fakeAppointment()]);
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = await request(app).get('/api/appointments?patientId=patient-1').set(auth('FRONT_DESK'));
+    expect(res.status).toBe(200);
+    expect(res.body.appointments[0]).toMatchObject({ reason: null, reasonUnreadable: true });
+    expect(res.body.appointments[1].reason).toBe('follow-up on lab results');
+    expect(err.mock.calls[0][0]).toMatch(/appt-old/);
+    err.mockRestore();
+  });
+});
