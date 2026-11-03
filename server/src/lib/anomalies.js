@@ -23,10 +23,20 @@ const DEFAULTS = {
 
 const CHART_ACCESS = new Set(['READ', 'BREAK_GLASS', 'UPDATE', 'CREATE', 'DELETE']);
 
-function localHour(date, timeZone) {
-  const h = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' }).format(date);
-  return Number(h);
+// Building an Intl.DateTimeFormat is expensive (tens of microseconds and a lot of
+// garbage). It used to be built once per audit row, which made a 7-day scan of 20k rows
+// take 2 s and a 200k-row scan exhaust memory. One formatter per time zone is enough.
+const hourFormatters = new Map();
+function localHour(ms, timeZone) {
+  let f = hourFormatters.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' });
+    hourFormatters.set(timeZone, f);
+  }
+  return Number(f.format(ms)) % 24;
 }
+
+const ms = (t) => (t instanceof Date ? t.getTime() : new Date(t).getTime());
 
 function byUser(rows) {
   const m = new Map();
@@ -34,7 +44,7 @@ function byUser(rows) {
     if (!m.has(r.userId)) m.set(r.userId, []);
     m.get(r.userId).push(r);
   }
-  for (const list of m.values()) list.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+  for (const list of m.values()) list.sort((a, b) => ms(a.timestamp) - ms(b.timestamp));
   return m;
 }
 
@@ -47,7 +57,8 @@ function peakWindow(rows, windowMs, keyOf = null) {
   for (let hi = 0; hi < rows.length; hi++) {
     const k = keyOf ? keyOf(rows[hi]) : hi;
     counts.set(k, (counts.get(k) || 0) + 1);
-    while (new Date(rows[hi].timestamp) - new Date(rows[lo].timestamp) > windowMs) {
+    const hiMs = ms(rows[hi].timestamp);
+    while (hiMs - ms(rows[lo].timestamp) > windowMs) {
       const lk = keyOf ? keyOf(rows[lo]) : lo;
       const n = counts.get(lk) - 1;
       if (n === 0) counts.delete(lk);
@@ -95,7 +106,7 @@ function findAnomalies(rows, options = {}) {
     const [start, end] = o.businessHours;
     const off = list.filter((r) => {
       if (!CHART_ACCESS.has(r.action)) return false;
-      const h = localHour(new Date(r.timestamp), o.timeZone);
+      const h = localHour(ms(r.timestamp), o.timeZone);
       return h < start || h >= end;
     });
     if (off.length) {
