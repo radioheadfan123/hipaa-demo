@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
+import { formatDob } from '../dates';
 import Scheduling from './Scheduling';
 
 const SENSITIVE = [
@@ -139,7 +140,7 @@ export default function PatientDetail() {
           <section className="card">
             <h2>Demographics</h2>
             <dl className="dl">
-              <dt>Date of birth</dt><dd className="mono">{new Date(patient.dob).toLocaleDateString()}</dd>
+              <dt>Date of birth</dt><dd className="mono">{formatDob(patient.dob)}</dd>
               <dt>Phone</dt><dd className="mono">{patient.phone}</dd>
               <dt>Email</dt><dd className="mono">{patient.email || '—'}</dd>
               <dt>Address</dt><dd>{patient.address || '—'}</dd>

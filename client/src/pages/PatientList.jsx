@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
+import { formatDob } from '../dates';
 
 export default function PatientList() {
   const { api, user } = useAuth();
@@ -69,7 +70,7 @@ export default function PatientList() {
           {filtered.map((p) => (
             <tr key={p.id}>
               <td><Link to={`/patients/${p.id}`}>{p.lastName}, {p.firstName}</Link></td>
-              <td className="mono">{new Date(p.dob).toLocaleDateString()}</td>
+              <td className="mono">{formatDob(p.dob)}</td>
               <td className="mono">{p.phone}</td>
               <td className="td-open"><Link to={`/patients/${p.id}`}>Open record →</Link></td>
             </tr>
