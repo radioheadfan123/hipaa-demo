@@ -56,7 +56,7 @@ SSN, diagnosis, and medication history get encrypted with AES-256-GCM in the app
 
 One rule I stuck to: the server never decrypts a field it isn't going to return. A provider requesting a record doesn't just have the SSN stripped from the response, the SSN ciphertext never gets decrypted at all.
 
-Keys can rotate too. `FIELD_ENCRYPTION_KEY` is version 1 and never has to change. Adding `FIELD_ENCRYPTION_KEY_V2` alongside it makes every new write use the new key immediately, old data stays readable under whichever key it was actually written with, and a script re-encrypts the old rows once you're ready to fully retire the old one.
+Keys can rotate too. `FIELD_ENCRYPTION_KEY` is version 1 and never has to change. Adding `FIELD_ENCRYPTION_KEY_V2` alongside it makes every new write use the new key immediately, old data stays readable under whichever key it was actually written with, and a script re-encrypts the old rows once you're ready to fully retire the old one. It covers every encrypted column (appointment reasons too, which the first version missed), checks each value decrypts before writing it, and tells you when the old key is actually safe to remove.
 
 ### The audit log
 
@@ -78,7 +78,7 @@ Patient search runs on the server now too. It used to load the whole list and fi
 
 ### Auth details
 
-bcrypt at cost 12, JWTs that expire after an hour, accounts lock for 15 minutes after 5 bad passwords. Unknown emails still burn a bcrypt compare so you can't tell which accounts exist by timing. Login endpoint has its own rate limit on top of the global one.
+bcrypt at cost 12, access tokens that expire after 15 minutes, accounts lock for 15 minutes after 5 bad passwords. Unknown emails still burn a bcrypt compare so you can't tell which accounts exist by timing. Login endpoint has its own rate limit on top of the global one.
 
 Admins get a Staff page that lists every account's failed attempts and lockout, and can unlock one early. The unlock is logged with what it cleared (attempt count and when the lock would have run out). Small detail I almost got wrong: the role guard writes `req.params.id` into the DENIED row's patient column, which is right for `/patients/:id`, so the unlock route uses `:userId` instead. Otherwise a front desk user poking at it would have left a staff account id sitting in the patient column of the audit log.
 
@@ -138,7 +138,7 @@ Open localhost:5173. The seed gives you three logins, also shown right on the lo
 
 Fun demo flow: log in as the provider, open a record, notice the SSN says not visible to your role. Try requesting emergency access to see it anyway (with a reason). Then log in as admin and check the audit page. Everything you just did is in there, including the break-glass entry.
 
-Tests live in `server/src/__tests__` (`npm test`, 92 across eleven files) and run in CI on every push.
+Tests live in `server/src/__tests__` (`npm test`, 210 across sixteen files, including one that checks every role against every route) plus a few client tests (`npm test` in `client`), and they run in CI on every push.
 
 ## Deploying
 
